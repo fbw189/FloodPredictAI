@@ -1,4 +1,3 @@
-
 import requests
 from datetime import datetime
 
@@ -7,16 +6,6 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 
 
 def get_weather_data(latitude, longitude):
-    """
-    Mengambil data cuaca per jam dari Open-Meteo.
-
-    Output:
-    - Curah hujan 24 jam ke depan (mm)
-    - Curah hujan maksimum per jam (mm/hour)
-    - Probabilitas hujan maksimum (%)
-    - Kondisi cuaca
-    """
-
     params = {
         "latitude": latitude,
         "longitude": longitude,
@@ -36,84 +25,57 @@ def get_weather_data(latitude, longitude):
             params=params,
             timeout=20
         )
-
         response.raise_for_status()
         data = response.json()
 
         hourly = data.get("hourly", {})
-
         times = hourly.get("time", [])
         precipitation = hourly.get("precipitation", [])
-        probability = hourly.get(
-            "precipitation_probability", []
-        )
+        probability = hourly.get("precipitation_probability", [])
         temperatures = hourly.get("temperature_2m", [])
         weather_codes = hourly.get("weather_code", [])
 
         if not times or not precipitation:
             return None
 
-        # Waktu lokal saat ini
         now = datetime.now()
-
-        # Ambil data mulai jam saat ini
         selected_indices = []
 
         for i, time_string in enumerate(times):
-            forecast_time = datetime.fromisoformat(
-                time_string
-            )
-
+            forecast_time = datetime.fromisoformat(time_string)
             if forecast_time >= now and len(selected_indices) < 24:
                 selected_indices.append(i)
 
         if not selected_indices:
             return None
 
-        rain_values = [
-            precipitation[i]
-            for i in selected_indices
-        ]
-
-        # Total curah hujan 24 jam ke depan
-        rainfall_24h = sum(
-            value for value in rain_values
-            if value is not None
-        )
-
-        # Intensitas hujan tertinggi per jam
+        rain_values = [precipitation[i] for i in selected_indices]
+        rainfall_24h = sum(v for v in rain_values if v is not None)
         max_hourly_rainfall = max(
-            (value for value in rain_values if value is not None),
+            (v for v in rain_values if v is not None),
             default=0
         )
 
         probability_values = [
             probability[i]
             for i in selected_indices
-            if i < len(probability)
-            and probability[i] is not None
+            if i < len(probability) and probability[i] is not None
         ]
-
         max_rain_probability = (
-            max(probability_values)
-            if probability_values else None
+            max(probability_values) if probability_values else None
         )
 
         temperature_values = [
             temperatures[i]
             for i in selected_indices
-            if i < len(temperatures)
-            and temperatures[i] is not None
+            if i < len(temperatures) and temperatures[i] is not None
         ]
-
         average_temperature = (
             sum(temperature_values) / len(temperature_values)
             if temperature_values else None
         )
 
-        # Kondisi cuaca pada jam terdekat
         current_index = selected_indices[0]
-
         weather_code = (
             weather_codes[current_index]
             if current_index < len(weather_codes)
@@ -122,9 +84,7 @@ def get_weather_data(latitude, longitude):
 
         return {
             "rainfall_24h": round(rainfall_24h, 2),
-            "max_hourly_rainfall": round(
-                max_hourly_rainfall, 2
-            ),
+            "max_hourly_rainfall": round(max_hourly_rainfall, 2),
             "rain_probability": max_rain_probability,
             "average_temperature": (
                 round(average_temperature, 1)
@@ -136,20 +96,11 @@ def get_weather_data(latitude, longitude):
             "forecast_end": times[selected_indices[-1]]
         }
 
-    except (
-        requests.RequestException,
-        ValueError,
-        KeyError,
-        TypeError
-    ):
+    except (requests.RequestException, ValueError, KeyError, TypeError):
         return None
 
 
 def get_weather_description(weather_code):
-    """
-    Mengubah WMO weather code menjadi deskripsi bahasa Inggris.
-    """
-
     descriptions = {
         0: "Clear sky",
         1: "Mainly clear",
@@ -173,8 +124,4 @@ def get_weather_description(weather_code):
         96: "Thunderstorm with slight hail",
         99: "Thunderstorm with heavy hail"
     }
-
-    return descriptions.get(
-        weather_code,
-        "Unknown weather condition"
-    )
+    return descriptions.get(weather_code, "Unknown weather condition")

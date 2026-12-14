@@ -1,8 +1,3 @@
-
-# ==========================================
-# FLOODPREDICT AI - RISK SCORING
-# ==========================================
-
 WEIGHTS = {
     "rainfall": 0.30,
     "hazard_index": 0.25,
@@ -12,20 +7,8 @@ WEIGHTS = {
 }
 
 
-# ==========================================
-# 1. RAINFALL SCORE
-# ==========================================
-
 def calculate_rainfall_score(rainfall):
-    """
-    Curah hujan 24 jam dalam mm.
-    Threshold heuristik awal.
-    """
-
-    if rainfall is None:
-        return None
-
-    if rainfall < 0:
+    if rainfall is None or rainfall < 0:
         return None
     elif rainfall == 0:
         return 0
@@ -39,40 +22,15 @@ def calculate_rainfall_score(rainfall):
         return 100
 
 
-# ==========================================
-# 2. FLOOD HAZARD INDEX SCORE
-# ==========================================
-
 def calculate_hazard_score(hazard_score):
-    """
-    Menerima skor kategori indeks bahaya dari data_loader.py.
-    Rentang skor: 0-100.
-    """
-
-    if hazard_score is None:
+    if hazard_score is None or not 0 <= hazard_score <= 100:
         return None
-
-    if not 0 <= hazard_score <= 100:
-        return None
-
     return round(hazard_score, 2)
 
 
-# ==========================================
-# 3. RELATIVE ELEVATION SCORE
-# ==========================================
-
 def calculate_elevation_score(relative_lowland):
-    """
-    Semakin rendah lokasi dibandingkan area sekitar,
-    semakin tinggi skor paparan elevasinya.
-
-    relative_lowland positif = lokasi lebih rendah.
-    """
-
     if relative_lowland is None:
         return None
-
     if relative_lowland <= 0:
         return 0
     elif relative_lowland <= 1:
@@ -85,19 +43,9 @@ def calculate_elevation_score(relative_lowland):
         return 100
 
 
-# ==========================================
-# 4. RIVER DISTANCE SCORE
-# ==========================================
-
 def calculate_river_score(distance):
-    """
-    Jarak ke sungai/saluran air dalam meter.
-    Semakin dekat, semakin tinggi skor paparan.
-    """
-
     if distance is None or distance < 0:
         return None
-
     if distance <= 100:
         return 100
     elif distance <= 250:
@@ -112,19 +60,9 @@ def calculate_river_score(distance):
         return 10
 
 
-# ==========================================
-# 5. HISTORICAL FLOOD SCORE
-# ==========================================
-
 def calculate_historical_score(event_count):
-    """
-    Mengubah jumlah kejadian banjir menjadi skor.
-    Threshold awal untuk data historis.
-    """
-
     if event_count is None or event_count < 0:
         return None
-
     if event_count == 0:
         return 0
     elif event_count <= 2:
@@ -137,12 +75,7 @@ def calculate_historical_score(event_count):
         return 100
 
 
-# ==========================================
-# 6. RISK LEVEL
-# ==========================================
-
 def get_risk_level(score):
-
     if score < 25:
         return "LOW"
     elif score < 50:
@@ -153,10 +86,6 @@ def get_risk_level(score):
         return "VERY HIGH"
 
 
-# ==========================================
-# 7. FINAL RISK SCORE
-# ==========================================
-
 def calculate_risk_score(
     rainfall,
     hazard_index,
@@ -164,25 +93,14 @@ def calculate_risk_score(
     river_distance,
     historical_events
 ):
-    """
-    Menggabungkan seluruh faktor menjadi
-    Flood Risk Score 0-100.
-
-    Bobot dinormalisasi ulang jika ada data
-    yang tidak tersedia.
-    """
-
     factor_scores = {
         "rainfall": calculate_rainfall_score(rainfall),
         "hazard_index": calculate_hazard_score(hazard_index),
         "elevation": calculate_elevation_score(relative_lowland),
         "river_distance": calculate_river_score(river_distance),
-        "historical_events": calculate_historical_score(
-            historical_events
-        )
+        "historical_events": calculate_historical_score(historical_events)
     }
 
-    # Hanya gunakan faktor yang memiliki data valid
     available_scores = {
         key: value
         for key, value in factor_scores.items()
@@ -198,25 +116,14 @@ def calculate_risk_score(
             "data_coverage": 0
         }
 
-    # Normalisasi bobot berdasarkan faktor yang tersedia
-    available_weight = sum(
-        WEIGHTS[key] for key in available_scores
-    )
-
+    available_weight = sum(WEIGHTS[key] for key in available_scores)
     weighted_score = sum(
         score * WEIGHTS[key]
         for key, score in available_scores.items()
     )
 
-    final_score = round(
-        weighted_score / available_weight,
-        2
-    )
-
-    coverage = round(
-        available_weight * 100,
-        1
-    )
+    final_score = round(weighted_score / available_weight, 2)
+    coverage = round(available_weight * 100, 1)
 
     return {
         "risk_score": final_score,
