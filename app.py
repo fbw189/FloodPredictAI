@@ -251,12 +251,21 @@ with map_col:
                 f"<b>{ui.esc(river_data['distance'])} m</b> away."
             )
         else:
-            reason = (river_data or {}).get("status") or river_error or ""
-            ui.callout(
-                "No waterway found within 2 km, or the map service did not respond. "
-                + ui.esc(reason),
-                warn=True
-            )
+            if river_error:
+                ui.callout(
+                    "The waterway map service (OpenStreetMap Overpass) is busy right now, "
+                    "so river distance is not included in the score.",
+                    warn=True
+                )
+                if st.button("Try loading waterways again", key="retry_river"):
+                    retrieve_river.clear()
+                    st.rerun()
+            else:
+                ui.callout(
+                    "No mapped river, canal or drain within 2 km of this point. "
+                    + ui.esc((river_data or {}).get("status", "")),
+                    warn=True
+                )
 
 with data_col:
     with st.container(border=True, key="panel_terrain"):
