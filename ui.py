@@ -124,6 +124,7 @@ h1, h2, h3, h4 { font-family: 'Bricolage Grotesque', sans-serif !important; colo
 .panel-aside { font-weight: 600; font-size: .82rem; color: var(--teal); background: #E3F6F8; padding: .2rem .7rem; border-radius: 999px; }
 .tiles.cols-4 { grid-template-columns: repeat(4, 1fr); }
 .tiles.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.tiles.cols-3 { grid-template-columns: repeat(3, 1fr); }
 .tiles.tall .tile { min-height: 118px; }
 /* Let the tall tile grid grow to fill its panel so side-by-side panels end level */
 [class*="st-key-panel_"] > [data-testid="stElementContainer"]:has(.tiles.tall) { flex: 1 1 auto; }
@@ -136,6 +137,7 @@ h1, h2, h3, h4 { font-family: 'Bricolage Grotesque', sans-serif !important; colo
   padding: 1.2rem 1.3rem !important; height: 100%; }
 [class*="st-key-panel_"] .tile { background: var(--mist); border-color: transparent; }
 [class*="st-key-panel_"] .callout { margin-top: .2rem; }
+[class*="st-key-panel_"] .stMarkdown h3 { font-size: 1.08rem; margin: .9rem 0 .3rem; padding: 0; }
 .stHorizontalBlock:has([class*="st-key-panel_"]) { align-items: stretch; }
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-panel_"]) { height: 100%; }
 [data-testid="stColumn"] [data-testid="stLayoutWrapper"]:has(> [class*="st-key-panel_"]) { flex: 1 1 auto; display: flex; flex-direction: column; }
@@ -251,6 +253,7 @@ iframe { border-radius: 20px; }
   .gauge { height: 170px; }
   .board { grid-template-columns: 1fr; }
   .tiles.cols-4 { grid-template-columns: repeat(2, 1fr); }
+  .tiles.cols-3 { grid-template-columns: 1fr; }
   .factor { grid-template-columns: 1fr 60px; }
   .factor .f-track { grid-column: 1 / -1; grid-row: 2; }
   .hero { padding: 1.8rem 1.4rem; }

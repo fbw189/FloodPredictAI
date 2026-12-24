@@ -13,7 +13,8 @@ from data_loader import (
     count_flood_events
 )
 from scoring import calculate_risk_score
-from local_analyzer import generate_flood_analysis
+from local_analyzer import generate_flood_analysis, predict_with_local_model
+import llm
 from mitigation import build_mitigation_plan
 import ui
 
@@ -155,6 +156,29 @@ risk_result = calculate_risk_score(
 )
 
 
+# Plain values shared with the LLM layer (llm.py). The LLM only explains
+# these numbers; it never recalculates them.
+llm_conditions = {
+    "rainfall_24h_mm": rainfall,
+    "heaviest_hour_mm": max_hourly,
+    "rain_probability_percent": rain_probability,
+    "elevation_m": elevation_data.get("elevation") if elevation_data else None,
+    "metres_below_surroundings": relative_lowland,
+    "nearest_waterway": (
+        {"name": river_data.get("name"), "type": river_data.get("type"), "distance_m": river_distance}
+        if river_distance is not None else None
+    ),
+    "hazard_index_2023": hazard_score,
+    "past_flood_reports": historical_events,
+}
+llm_risk = {
+    "score": risk_result["risk_score"],
+    "level": risk_result["risk_level"],
+    "data_coverage_percent": risk_result["data_coverage"],
+    "factor_scores_0_100": risk_result["factor_scores"],
+}
+
+
 # ============================================================
 # 7. FLOOD RISK (TOP OF PAGE)
 # ============================================================
@@ -245,16 +269,22 @@ with map_col:
         st_folium(m, width=None, height=250, key="location_map")
 
         if river_data and river_data.get("distance") is not None:
+            saved_note = (
+                f"<br><small>Saved data from {ui.esc(river_data.get('saved_on', 'an earlier lookup'))}: "
+                "the live map service did not respond.</small>"
+                if river_data.get("cached") else ""
+            )
             ui.callout(
                 f"🌊 <b>{ui.esc(river_data.get('name', 'Unnamed waterway'))}</b> "
                 f"({ui.esc(river_data.get('type', 'unknown type'))}), about "
-                f"<b>{ui.esc(river_data['distance'])} m</b> away."
+                f"<b>{ui.esc(river_data['distance'])} m</b> away.{saved_note}"
             )
         else:
             if river_error:
                 ui.callout(
-                    "The waterway map service (OpenStreetMap Overpass) is busy right now, "
-                    "so river distance is not included in the score.",
+                    "The waterway map service (OpenStreetMap Overpass) did not respond, "
+                    "so river distance is not included in the score.<br><small>"
+                    + ui.esc(river_error) + "</small>",
                     warn=True
                 )
                 if st.button("Try loading waterways again", key="retry_river"):
@@ -324,6 +354,36 @@ if plan:
         "Actions matched to today's risk level and this location's conditions"
     )
 
+    # --- Personalised advice from the LLM, built on the rule-based plan ---
+    advice_key = f"ai_advice::{selected_location}"
+    with st.container(border=True, key="panel_ai_advice"):
+        ui.panel_title("Personalised advice", "AI summary of the plan below")
+        if llm.is_available():
+            if st.button("✨ Get personalised advice", key="btn_advice"):
+                with st.spinner("Writing advice for this location..."):
+                    try:
+                        st.session_state[advice_key] = (
+                            "ok", llm.personalised_advice(selected_location, llm_conditions, llm_risk, plan)
+                        )
+                    except llm.LLMUnavailable as e:
+                        st.session_state[advice_key] = ("fail", str(e))
+            result = st.session_state.get(advice_key)
+            if result and result[0] == "ok":
+                st.markdown(result[1])
+                st.caption("Written by Gemini from the rule-based plan below. Follow official BMKG and BPBD alerts first.")
+            elif result:
+                ui.callout(
+                    "AI advice is unavailable right now, so here is the rule-based summary. "
+                    f"<br><small>{ui.esc(result[1])}</small>",
+                    warn=True
+                )
+                ui.action_list([i for i in plan["before"] + plan["during"] if i["priority"] == "Do now"][:3])
+        else:
+            st.caption(
+                "AI advice is off. Add GEMINI_API_KEY to the app's secrets to turn it on. "
+                "The full rule-based plan is below."
+            )
+
     tabs = st.tabs([
         "⏱️ Next 24 hours",
         "🛡️ Before: mitigation",
@@ -354,41 +414,91 @@ if plan:
 
 
 # ============================================================
-# 10. LOCAL TRAINED AI ANALYSIS
+# 10. AI ANALYSIS: RANDOM FOREST + LLM EXPLANATION (HYBRID)
 # ============================================================
 
-ui.section("AI model analysis", "Second opinion from the locally trained Random Forest model")
+ui.section(
+    "AI analysis",
+    "Random Forest prediction, explained in plain language by an LLM"
+)
+
+analysis_key = f"ai_analysis::{selected_location}"
 
 if risk_result["risk_score"] is not None:
     if st.button("Run AI analysis", type="primary"):
         if risk_result["data_coverage"] < 80:
-            st.warning(
+            st.session_state[analysis_key] = {"error": (
                 "AI analysis needs at least 80% data coverage. "
                 "Some data sources are missing; reload the page to try again."
-            )
+            )}
         else:
             with st.spinner("Running the Random Forest model..."):
+                result = {}
                 try:
-                    analysis = generate_flood_analysis(
+                    ml_result = predict_with_local_model(
+                        rainfall=rainfall,
+                        hazard_index=hazard_score,
+                        relative_lowland=relative_lowland,
+                        river_distance=river_distance,
+                        historical_events=historical_events,
+                    )
+                    result["template"] = generate_flood_analysis(
                         risk_score=risk_result["risk_score"],
                         risk_level=risk_result["risk_level"],
                         rainfall=rainfall,
                         flood_index=hazard_score,
-                        elevation=(
-                            elevation_data.get("elevation")
-                            if elevation_data else None
-                        ),
+                        elevation=elevation_data.get("elevation") if elevation_data else None,
                         river_distance=river_distance,
                         historical_events=historical_events,
                         relative_lowland=relative_lowland
                     )
-                    if analysis:
-                        with st.container(border=True):
-                            st.markdown(analysis)
-                    else:
-                        st.error("The model returned an empty analysis.")
+                    result["ml"] = ml_result
                 except Exception as e:
-                    st.error(f"Unable to run the AI analysis: {e}")
+                    result["error"] = f"Unable to run the Random Forest model: {e}"
+
+            if "ml" in result and llm.is_available():
+                with st.spinner("Explaining the result..."):
+                    try:
+                        result["llm"] = llm.explain_analysis(
+                            selected_location, llm_conditions, llm_risk, result["ml"]
+                        )
+                    except llm.LLMUnavailable as e:
+                        result["llm_error"] = str(e)
+            st.session_state[analysis_key] = result
+
+    result = st.session_state.get(analysis_key)
+    if result:
+        if "error" in result:
+            st.warning(result["error"])
+        else:
+            ml = result["ml"]
+            ui.tiles([
+                {"label": "Rule-based score", "value": risk_result["risk_score"], "unit": "/100",
+                 "note": risk_result["risk_level"].title(),
+                 "accent": "linear-gradient(135deg,#0FA3B1,#0B5C7A)"},
+                {"label": "Random Forest score", "value": ml["ml_risk_score"], "unit": "/100",
+                 "note": ml["ml_risk_level"].title(),
+                 "accent": "linear-gradient(135deg,#3E7BFA,#7B61FF)"},
+                {"label": "Model test accuracy",
+                 "value": round(ml["model_metrics"]["accuracy"] * 100, 1), "unit": "%",
+                 "note": "on 348 held-out examples",
+                 "accent": "linear-gradient(135deg,#7B61FF,#C86BFA)"},
+            ], columns=3)
+
+            with st.container(border=True, key="panel_ai_explain"):
+                if "llm" in result:
+                    ui.panel_title("What this means", "Explained by Gemini")
+                    st.markdown(result["llm"])
+                    st.caption("The LLM explains the scores above; it does not calculate them.")
+                else:
+                    ui.panel_title("What this means", "Rule-based explanation")
+                    if "llm_error" in result:
+                        st.caption(f"LLM explanation unavailable: {result['llm_error']}")
+                    st.markdown(result["template"])
+
+            if "llm" in result:
+                with st.expander("Detailed model output"):
+                    st.markdown(result["template"])
 else:
     st.info("AI analysis becomes available once a risk score has been calculated.")
 
