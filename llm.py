@@ -4,7 +4,7 @@ LLM layer (Google Gemini) for FloodPredict AI: hybrid design.
 What the LLM does:   turns the numbers and the rule-based plan into a short,
                      readable explanation and personalised advice.
 What it never does:  calculate the risk score or level, or invent safety
-                     steps. Scores come from scoring.py and the Random Forest;
+                     steps. Scores come from scoring.py and the local ML model;
                      safety steps come from mitigation.py.
 
 If there is no API key, the quota runs out or the answer fails the safety
@@ -149,20 +149,21 @@ def personalised_advice(location, conditions, risk, plan):
 
 
 def explain_analysis(location, conditions, risk, ml_result):
-    """Plain-language comparison of the rule-based score and the Random Forest prediction."""
+    """Plain-language comparison of the rule-based score and the machine-learning prediction."""
     task = (
         "Explain this flood-risk analysis for a non-expert, with three parts:\n"
-        "1. **What the two methods say**: the rule-based score and level, and the Random Forest score and level, quoted exactly. "
+        "1. **What the two methods say**: the rule-based score and level, and the machine-learning model score and level, quoted exactly (call the model by the name given in ml_model.name). "
         "Say whether they agree; if the levels differ, explain that the model can react to several risk factors occurring together.\n"
         "2. **What drives the risk here**: the two or three factors with the highest factor scores, using their real values.\n"
         "3. **How sure we can be**: mention the data coverage and the model's class probabilities; "
-        "note that the model was trained on simulated scenarios and is a second opinion, not an official forecast."
+        "note that the model was trained on simulated scenarios balanced with SMOTE oversampling and is a second opinion, not an official forecast."
     )
     payload = {
         "location": location,
         "conditions": conditions,
         "rule_based_risk": risk,
-        "random_forest": {
+        "ml_model": {
+            "name": ml_result.get("model_name", "machine-learning model"),
             "score": ml_result["ml_risk_score"],
             "level": ml_result["ml_risk_level"],
             "class_probabilities_percent": ml_result["class_probabilities"],

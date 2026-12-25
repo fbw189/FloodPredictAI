@@ -1,0 +1,47 @@
+{
+  "random_forest": {
+    "name": "Random Forest",
+    "accuracy": 0.9052,
+    "macro_f1": 0.872,
+    "high_recall": 0.87,
+    "high_precision": 0.833,
+    "mae": 1.847,
+    "r2": 0.9447,
+    "baseline_without_oversampling": {
+      "accuracy": 0.8908,
+      "macro_f1": 0.808,
+      "high_recall": 0.565,
+      "mae": 1.804
+    }
+  },
+  "xgboost": {
+    "name": "XGBoost",
+    "accuracy": 0.9167,
+    "macro_f1": 0.882,
+    "high_recall": 0.87,
+    "high_precision": 0.833,
+    "mae": 1.704,
+    "r2": 0.9524,
+    "baseline_without_oversampling": {
+      "accuracy": 0.9167,
+      "macro_f1": 0.879,
+      "high_recall": 0.87,
+      "mae": 1.498
+    }
+  },
+  "svm": {
+    "name": "SVM",
+    "accuracy": 0.8764,
+    "macro_f1": 0.836,
+    "high_recall": 0.957,
+    "high_precision": 0.667,
+    "mae": 2.733,
+    "r2": 0.8828,
+    "baseline_without_oversampling": {
+      "accuracy": 0.9052,
+      "macro_f1": 0.857,
+      "high_recall": 0.739,
+      "mae": 2.613
+    }
+  }
+}

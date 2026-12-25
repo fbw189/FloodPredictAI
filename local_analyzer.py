@@ -1,4 +1,7 @@
+import json
+from functools import lru_cache
 from pathlib import Path
+
 import joblib
 import pandas as pd
 
@@ -11,16 +14,59 @@ from scoring import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "flood_model.pkl"
+MODEL_DIR = BASE_DIR / "models"
+LEGACY_MODEL_PATH = MODEL_DIR / "flood_model.pkl"   # single-model file from older versions
+
+MODEL_KEYS = ["random_forest", "xgboost", "svm"]
+MODEL_NAMES = {"random_forest": "Random Forest", "xgboost": "XGBoost", "svm": "SVM"}
+DEFAULT_MODEL = "random_forest"
 
 
-def load_trained_artifact():
-    if not MODEL_PATH.exists():
+def _model_path(model_key):
+    return MODEL_DIR / f"flood_model_{model_key}.pkl"
+
+
+@lru_cache(maxsize=8)
+def _load(path_str, mtime):
+    # mtime is part of the cache key, so a retrained file is reloaded automatically
+    return joblib.load(path_str)
+
+
+def load_trained_artifact(model_key=DEFAULT_MODEL):
+    path = _model_path(model_key)
+    if not path.exists() and model_key == DEFAULT_MODEL and LEGACY_MODEL_PATH.exists():
+        path = LEGACY_MODEL_PATH
+    if not path.exists():
         raise FileNotFoundError(
-            "Model AI lokal belum ditemukan (models/flood_model.pkl). "
+            f"Model AI lokal belum ditemukan ({path.relative_to(BASE_DIR)}). "
             "Jalankan 'python train_model.py' terlebih dahulu di terminal."
         )
-    return joblib.load(MODEL_PATH)
+    return _load(str(path), path.stat().st_mtime)
+
+
+def list_available_models():
+    """Models that have a trained file, in display order, with their test results."""
+    try:
+        comparison = json.loads((MODEL_DIR / "model_comparison.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        comparison = {}
+    models = []
+    for key in MODEL_KEYS:
+        if _model_path(key).exists() or (key == DEFAULT_MODEL and LEGACY_MODEL_PATH.exists()):
+            info = comparison.get(key, {})
+            models.append({"key": key, "name": MODEL_NAMES[key], **{k: v for k, v in info.items() if k != "name"}})
+    return models
+
+
+def get_model_label(model_key=DEFAULT_MODEL):
+    """Short label for the UI, e.g. 'Random Forest + SMOTE'."""
+    try:
+        artifact = load_trained_artifact(model_key)
+    except Exception:
+        return MODEL_NAMES.get(model_key, "ML model")
+    name = artifact.get("model_name", "Random Forest")
+    sampling = artifact.get("oversampling")
+    return f"{name} + {sampling}" if sampling else name
 
 
 def predict_with_local_model(
@@ -29,11 +75,14 @@ def predict_with_local_model(
     relative_lowland,
     river_distance,
     historical_events,
+    model_key=DEFAULT_MODEL,
 ):
     """
-    Melakukan prediksi skor dan level risiko banjir menggunakan model Random Forest lokal.
+    Melakukan prediksi skor dan level risiko banjir menggunakan model ML lokal
+    (Random Forest, XGBoost, atau SVM yang dilatih dengan oversampling SMOTE,
+    lihat train_model.py). Pilih model dengan model_key.
     """
-    artifact = load_trained_artifact()
+    artifact = load_trained_artifact(model_key)
     regressor = artifact["regressor"]
     classifier = artifact["classifier"]
     feature_cols = artifact["feature_columns"]
@@ -57,13 +106,12 @@ def predict_with_local_model(
     predicted_score = float(regressor.predict(input_df)[0])
     predicted_score = round(min(100.0, max(0.0, predicted_score)), 2)
 
-    predicted_level = str(classifier.predict(input_df)[0])
-    probabilities = dict(
-        zip(
-            classifier.classes_,
-            [round(float(p) * 100, 1) for p in classifier.predict_proba(input_df)[0]],
-        )
-    )
+    # XGBoost predicts encoded class numbers; label_classes maps them back to names.
+    # Older Random Forest artifacts have no label_classes and predict names directly.
+    labels = [str(c) for c in artifact.get("label_classes", classifier.classes_)]
+    proba = classifier.predict_proba(input_df)[0]
+    predicted_level = str(labels[int(proba.argmax())])
+    probabilities = dict(zip(labels, [round(float(p) * 100, 1) for p in proba]))
 
     return {
         "ml_risk_score": predicted_score,
@@ -71,6 +119,8 @@ def predict_with_local_model(
         "class_probabilities": probabilities,
         "feature_importances": artifact["feature_importances"],
         "model_metrics": artifact["metrics"],
+        "model_name": artifact.get("model_name", "Random Forest"),
+        "oversampling": artifact.get("oversampling"),
     }
 
 
@@ -83,6 +133,7 @@ def generate_flood_analysis(
     river_distance,
     historical_events,
     relative_lowland=None,
+    model_key=DEFAULT_MODEL,
 ):
     """
     Pengganti Gemini API: menghasilkan analisis risiko banjir berbasis
@@ -95,6 +146,7 @@ def generate_flood_analysis(
             relative_lowland=relative_lowland if relative_lowland is not None else 0.0,
             river_distance=river_distance,
             historical_events=historical_events,
+            model_key=model_key,
         )
     except Exception as e:
         return f"Unable to run local AI model: {str(e)}"
@@ -133,7 +185,7 @@ def generate_flood_analysis(
 
     lines = []
 
-    lines.append("### 1. Overall Flood Risk Assessment (Local ML Model)")
+    lines.append(f"### 1. Overall Flood Risk Assessment ({ml_result['model_name']} model)")
     lines.append(
         f"- **ML Predicted Score:** `{ml_result['ml_risk_score']}/100` "
         f"(Rule-Based Baseline: `{risk_score}/100`)"

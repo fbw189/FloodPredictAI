@@ -1,4 +1,5 @@
 import streamlit as st
+import pandas as pd
 import folium
 from streamlit_folium import st_folium
 
@@ -13,7 +14,12 @@ from data_loader import (
     count_flood_events
 )
 from scoring import calculate_risk_score
-from local_analyzer import generate_flood_analysis, predict_with_local_model
+from local_analyzer import (
+    generate_flood_analysis,
+    get_model_label,
+    list_available_models,
+    predict_with_local_model,
+)
 import llm
 from mitigation import build_mitigation_plan
 import ui
@@ -30,6 +36,8 @@ st.set_page_config(
 )
 
 ui.inject_css()
+
+AVAILABLE_MODELS = list_available_models()
 
 
 # ============================================================
@@ -183,7 +191,7 @@ llm_risk = {
 # 7. FLOOD RISK (TOP OF PAGE)
 # ============================================================
 
-ui.section("Flood risk right now", f"Next 24 hours in {selected_location}")
+ui.section("Flood risk right now", f"Next 24 hours in {selected_location}", tone="ocean", icon="🌊")
 
 plan = None
 if risk_result["risk_score"] is not None:
@@ -224,7 +232,7 @@ else:
 # 8. ENVIRONMENTAL DATA
 # ============================================================
 
-ui.section("Conditions on the ground", "Forecast, terrain and flood history used in the score")
+ui.section("Conditions on the ground", "Forecast, terrain and flood history used in the score", tone="tosca", icon="🛰️")
 
 # --- Row 1: weather forecast, full width -------------------------------
 with st.container(border=True, key="panel_weather"):
@@ -236,13 +244,13 @@ with st.container(border=True, key="panel_weather"):
     if weather:
         ui.tiles([
             {"label": "Total rainfall", "value": rainfall, "unit": "mm",
-             "accent": "linear-gradient(135deg,#0FA3B1,#3E7BFA)"},
+             "accent": "linear-gradient(135deg,#2F6FB0,#7CC4F0)"},
             {"label": "Heaviest hour", "value": max_hourly, "unit": "mm/h",
-             "accent": "linear-gradient(135deg,#3E7BFA,#7B61FF)"},
+             "accent": "linear-gradient(135deg,#5AA9E6,#4FCBBE)"},
             {"label": "Chance of rain", "value": rain_probability, "unit": "%",
-             "accent": "linear-gradient(135deg,#7B61FF,#C86BFA)"},
+             "accent": "linear-gradient(135deg,#1F9A93,#8EE0B8)"},
             {"label": "Temperature", "value": weather.get("average_temperature"), "unit": "°C",
-             "accent": "linear-gradient(135deg,#FFB547,#FF5D73)"},
+             "accent": "linear-gradient(135deg,#379E6B,#A5D96F)"},
         ], columns=4)
     else:
         ui.callout("Weather forecast is unavailable right now. "
@@ -256,7 +264,7 @@ with map_col:
         ui.panel_title("Location and nearest waterway")
         m = folium.Map(location=[latitude, longitude], zoom_start=14)
         folium.Circle(
-            [latitude, longitude], radius=2000, color="#0FA3B1",
+            [latitude, longitude], radius=2000, color="#3AAFA9",
             fill=True, fill_opacity=0.08, weight=1.5,
             tooltip="2 km waterway search radius"
         ).add_to(m)
@@ -303,17 +311,17 @@ with data_col:
         ui.tiles([
             {"label": "Elevation", "value": elevation_data.get("elevation") if elevation_data else None,
              "unit": "m", "note": "Above sea level",
-             "accent": "linear-gradient(135deg,#20C997,#0FA3B1)"},
+             "accent": "linear-gradient(135deg,#379E6B,#8EE0B8)"},
             {"label": "Below surroundings", "value": relative_lowland, "unit": "m",
              "note": "Lower means water collects here",
-             "accent": "linear-gradient(135deg,#0FA3B1,#0B5C7A)"},
+             "accent": "linear-gradient(135deg,#1F9A93,#3D7FC1)"},
             {"label": "Hazard index 2023",
              "value": round(hazard_score, 1) if hazard_score is not None else None, "unit": "/100",
              "note": "Regional flood hazard",
-             "accent": "linear-gradient(135deg,#FF9F43,#FF5D73)"},
+             "accent": "linear-gradient(135deg,#23527A,#7CC4F0)"},
             {"label": "Past flood reports", "value": historical_events,
              "note": "Recorded events in this area",
-             "accent": "linear-gradient(135deg,#FF5D73,#C2185B)"},
+             "accent": "linear-gradient(135deg,#2FB3AA,#7FE0D3)"},
         ], columns=2, tall=True)
 
 # --- Row 3: factor scores, full width -----------------------------------
@@ -338,7 +346,7 @@ with st.expander("Data sources"):
     st.write("- Waterways: OpenStreetMap / Overpass API")
     st.write("- Flood hazard: Flood Hazard Index Dataset 2023")
     st.write("- Historical flood reports: Disaster Dataset")
-    st.write("- AI prediction: locally trained Random Forest model")
+    st.write("- AI prediction: locally trained Random Forest, XGBoost and SVM models (SMOTE oversampling); the user picks one")
     errors = [e for e in (weather_error, elevation_error, river_error, hazard_error, history_error) if e]
     if errors:
         st.caption("Errors: " + " | ".join(errors))
@@ -351,7 +359,8 @@ with st.expander("Data sources"):
 if plan:
     ui.section(
         "What to do",
-        "Actions matched to today's risk level and this location's conditions"
+        "Actions matched to today's risk level and this location's conditions",
+        tone="leaf", icon="🧭",
     )
 
     # --- Personalised advice from the LLM, built on the rule-based plan ---
@@ -419,12 +428,61 @@ if plan:
 
 ui.section(
     "AI analysis",
-    "Random Forest prediction, explained in plain language by an LLM"
+    "Pick a machine-learning model, compare its prediction with the rule-based score, and get a plain-language explanation",
+    tone="mix", icon="✨",
 )
 
-analysis_key = f"ai_analysis::{selected_location}"
+def _pct(value):
+    return f"{value * 100:.1f}%" if isinstance(value, (int, float)) else "–"
 
-if risk_result["risk_score"] is not None:
+
+def _model_option(m):
+    if isinstance(m.get("accuracy"), (int, float)):
+        return f"{m['name']}  ·  accuracy {_pct(m['accuracy'])}  ·  catches {_pct(m.get('high_recall'))} of High cases"
+    return m["name"]
+
+
+if not AVAILABLE_MODELS:
+    st.error("No trained model found. Run 'python train_model.py' first.")
+    selected_model = None
+else:
+    pick_col, info_col = st.columns([3, 2], gap="medium")
+    with pick_col:
+        selected_model = st.selectbox(
+            "Model",
+            AVAILABLE_MODELS,
+            format_func=_model_option,
+            key="model_choice",
+            help="All models were trained on the same data, balanced with SMOTE, and tested on the same 348 held-out examples.",
+        )
+    with info_col:
+        hints = {
+            "random_forest": "Many decision trees that vote together. Stable all-rounder.",
+            "xgboost": "Trees built one after another, each fixing the last one's mistakes. Best overall accuracy.",
+            "svm": "Draws the widest possible boundary between levels. Most cautious: catches the most High cases but gives more false alarms.",
+        }
+        st.caption(hints.get(selected_model["key"], ""))
+
+    if len(AVAILABLE_MODELS) > 1:
+        with st.expander("Compare the models"):
+            rows = []
+            for m in AVAILABLE_MODELS:
+                rows.append({
+                    "Model": m["name"],
+                    "Accuracy": _pct(m.get("accuracy")),
+                    "Macro F1": f"{m['macro_f1']:.3f}" if isinstance(m.get("macro_f1"), (int, float)) else "–",
+                    "High cases caught (recall)": _pct(m.get("high_recall")),
+                    "High alerts correct (precision)": _pct(m.get("high_precision")),
+                    "Score error (MAE, points)": f"{m['mae']:.2f}" if isinstance(m.get("mae"), (int, float)) else "–",
+                })
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            st.caption("Tested on the same 348 held-out examples. All models trained with SMOTE oversampling.")
+
+model_key = selected_model["key"] if selected_model else None
+model_label = get_model_label(model_key) if model_key else "ML model"
+analysis_key = f"ai_analysis::{selected_location}::{model_key}"
+
+if risk_result["risk_score"] is not None and model_key:
     if st.button("Run AI analysis", type="primary"):
         if risk_result["data_coverage"] < 80:
             st.session_state[analysis_key] = {"error": (
@@ -432,7 +490,7 @@ if risk_result["risk_score"] is not None:
                 "Some data sources are missing; reload the page to try again."
             )}
         else:
-            with st.spinner("Running the Random Forest model..."):
+            with st.spinner(f"Running the {model_label} model..."):
                 result = {}
                 try:
                     ml_result = predict_with_local_model(
@@ -441,6 +499,7 @@ if risk_result["risk_score"] is not None:
                         relative_lowland=relative_lowland,
                         river_distance=river_distance,
                         historical_events=historical_events,
+                        model_key=model_key,
                     )
                     result["template"] = generate_flood_analysis(
                         risk_score=risk_result["risk_score"],
@@ -450,11 +509,12 @@ if risk_result["risk_score"] is not None:
                         elevation=elevation_data.get("elevation") if elevation_data else None,
                         river_distance=river_distance,
                         historical_events=historical_events,
-                        relative_lowland=relative_lowland
+                        relative_lowland=relative_lowland,
+                        model_key=model_key,
                     )
                     result["ml"] = ml_result
                 except Exception as e:
-                    result["error"] = f"Unable to run the Random Forest model: {e}"
+                    result["error"] = f"Unable to run the machine-learning model: {e}"
 
             if "ml" in result and llm.is_available():
                 with st.spinner("Explaining the result..."):
@@ -475,14 +535,14 @@ if risk_result["risk_score"] is not None:
             ui.tiles([
                 {"label": "Rule-based score", "value": risk_result["risk_score"], "unit": "/100",
                  "note": risk_result["risk_level"].title(),
-                 "accent": "linear-gradient(135deg,#0FA3B1,#0B5C7A)"},
-                {"label": "Random Forest score", "value": ml["ml_risk_score"], "unit": "/100",
+                 "accent": "linear-gradient(135deg,#2F6FB0,#5AA9E6)"},
+                {"label": f"{ml.get('model_name', 'Model')} score", "value": ml["ml_risk_score"], "unit": "/100",
                  "note": ml["ml_risk_level"].title(),
-                 "accent": "linear-gradient(135deg,#3E7BFA,#7B61FF)"},
+                 "accent": "linear-gradient(135deg,#1F9A93,#4CB782)"},
                 {"label": "Model test accuracy",
                  "value": round(ml["model_metrics"]["accuracy"] * 100, 1), "unit": "%",
-                 "note": "on 348 held-out examples",
-                 "accent": "linear-gradient(135deg,#7B61FF,#C86BFA)"},
+                 "note": f"on {ml['model_metrics'].get('test_rows', 348)} held-out examples",
+                 "accent": "linear-gradient(135deg,#379E6B,#A5D96F)"},
             ], columns=3)
 
             with st.container(border=True, key="panel_ai_explain"):
@@ -507,4 +567,4 @@ else:
 # 11. FOOTER
 # ============================================================
 
-ui.footer()
+ui.footer(", ".join(m["name"] for m in AVAILABLE_MODELS) + " (SMOTE oversampling)")

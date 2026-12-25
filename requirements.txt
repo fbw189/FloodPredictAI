@@ -8,3 +8,5 @@ openpyxl
 scikit-learn
 joblib
 google-genai
+xgboost
+imbalanced-learn
