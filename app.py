@@ -257,7 +257,7 @@ with st.container(border=True, key="panel_weather"):
                    + (ui.esc(weather_error) if weather_error else ""), warn=True)
 
 # --- Row 2: map + waterway | terrain & history --------------------------
-map_col, data_col = st.columns(2, gap="medium")
+map_col, data_col = st.columns(2, gap="small")
 
 with map_col:
     with st.container(border=True, key="panel_map"):
@@ -413,7 +413,7 @@ if plan:
     with tabs[4]:
         ui.activity_board(plan["activities"])
     with tabs[5]:
-        bag_col, call_col = st.columns([3, 2], gap="large")
+        bag_col, call_col = st.columns([3, 2], gap="small")
         with bag_col:
             ui.panel_title("Emergency go-bag")
             ui.go_bag(plan["go_bag"])
@@ -446,7 +446,7 @@ if not AVAILABLE_MODELS:
     st.error("No trained model found. Run 'python train_model.py' first.")
     selected_model = None
 else:
-    pick_col, info_col = st.columns([3, 2], gap="medium")
+    pick_col, info_col = st.columns([3, 2], gap="small")
     with pick_col:
         selected_model = st.selectbox(
             "Model",

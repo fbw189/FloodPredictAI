@@ -34,11 +34,13 @@ def esc(value):
 
 
 def render(markup):
-    """Render HTML. Lines are stripped so Markdown never treats them as code."""
-    st.markdown(
-        "\n".join(line.strip() for line in markup.splitlines() if line.strip()),
-        unsafe_allow_html=True,
-    )
+    """Render HTML. Lines are stripped so Markdown never treats them as code.
+
+    Everything is wrapped in <div class="fp"> so the spacing rules below can
+    cancel Streamlit's default -1rem margin under Markdown blocks.
+    """
+    body = " ".join(line.strip() for line in markup.splitlines() if line.strip())
+    st.markdown(f'<div class="fp">{body}</div>', unsafe_allow_html=True)
 
 
 CSS = """
@@ -365,6 +367,55 @@ iframe { border-radius: 20px; }
 
 /* Footer */
 .footer { background: radial-gradient(60% 120% at 100% 0%, rgba(142,224,184,0.35), transparent 60%), linear-gradient(120deg, #23527A, #1F7F7A 55%, #2F8F66); }
+
+/* =====================================================================
+   SPACING: one gap for every box, vertical and horizontal
+   ===================================================================== */
+:root { --gap: 16px; --pad: 20px; }
+/* Streamlit pulls Markdown blocks up by 1rem; our HTML blocks must not overlap */
+[data-testid="stMarkdownContainer"]:has(> .fp) { margin-bottom: 0 !important; }
+.fp > * { margin-top: 0; margin-bottom: 0; }
+.fp { margin: 0; }
+[data-testid="stVerticalBlock"] { row-gap: var(--gap); }
+.tiles, .drivers, .board, .contacts { gap: var(--gap) !important; }
+.hero { margin-bottom: 0 !important; }
+.sec { margin: 1.75rem 0 0 !important; }
+.sec p { margin: .35rem 0 0; }
+.panel-title { margin: 0 !important; }
+.callout { margin: 0 !important; }
+[class*="st-key-panel_"] { padding: var(--pad) !important; }
+.stHorizontalBlock { gap: var(--gap) !important; }
+.stTabs [role="tabpanel"] { padding-top: var(--gap) !important; }
+.board .col, .driver, .tile, .contact { margin: 0 !important; }
+/* tall tile grid fills its panel so side-by-side panels end level (through the .fp wrapper) */
+[class*="st-key-panel_"] > [data-testid="stElementContainer"]:has(.tiles.tall) .fp { height: 100%; }
+
+/* =====================================================================
+   INNER SPACING: text sits the same distance from top and bottom,
+   and from left and right, inside every box
+   ===================================================================== */
+/* Streamlit adds padding to headings; inside our boxes it would push text down */
+.fp h1, .fp h2, .fp h3, .fp h4 { padding: 0 !important; }
+/* the big title's line box is tighter than its glyphs, so the top gets a few px more */
+.hero { padding: calc(2.4rem + 5px) 2.4rem 2.4rem !important; }
+.hero::after { height: 34px; }
+/* Markdown and captions inside panels: no negative margin, no trailing margin */
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-panel_"] [data-testid="stCaptionContainer"] { margin-bottom: 0 !important; }
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] > :last-child,
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] > :last-child > :last-child,
+[class*="st-key-panel_"] [data-testid="stCaptionContainer"] > :last-child { margin-bottom: 0 !important; }
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] > :first-child { margin-top: 0 !important; }
+/* Activity columns: each column is as tall as its own content */
+.board { align-items: start; }
+.col h4 { margin: 0 0 .5rem !important; }
+.col .act:last-child { padding-bottom: 0; }
+.col .act:first-of-type { padding-top: 0; }
+/* Equal-height cards keep their content centred, so top and bottom match */
+.contact, .driver { display: flex; flex-direction: column; justify-content: center; padding: 16px !important; }
+.contact .num { line-height: 1.1; }
+.tile { padding: 16px !important; }
+.callout { padding: 12px 16px !important; }
 </style>
 """
 
